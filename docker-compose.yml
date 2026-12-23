@@ -1,0 +1,58 @@
+# Production-ready multi-replica architecture with Nginx load balancer + PostgreSQL
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: monkeyspend
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monkeyspend_dev}
+      POSTGRES_DB: monkeyspend
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./backend/src/db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monkeyspend"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  api-1:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      NODE_ENV: production
+      DATABASE_URL: postgres://monkeyspend:${POSTGRES_PASSWORD:-monkeyspend_dev}@postgres:5432/monkeyspend
+      PG_POOL_MAX: 15
+      CORS_ORIGIN: "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api-2:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      PORT: 4000
+      NODE_ENV: production
+      DATABASE_URL: postgres://monkeyspend:${POSTGRES_PASSWORD:-monkeyspend_dev}@postgres:5432/monkeyspend
+      PG_POOL_MAX: 15
+      CORS_ORIGIN: "*"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./frontend/dist:/usr/share/nginx/html:ro
+    depends_on:
+      - api-1
+      - api-2
+
+volumes:
+  pgdata:
